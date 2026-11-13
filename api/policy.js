@@ -189,16 +189,55 @@ export default async function handler(req, res) {
     }
   }
 
-  // 각각 날짜순 정렬한 뒤 RSS(공식 공고)를 앞에 두고, 남는 자리만 네이버 뉴스로 채운다.
+  // 중요도 순위로 정렬한다(2026-11-13). 훈련기관 운영자가 먼저 봐야 하는 순서:
+  //   1순위 공식 공고 + 신청기간이 남아 있음 / 2순위 공식 공고 + 신청기간 정보 없음
+  //   3순위 직업훈련 직결 키워드 포함 뉴스 / 4순위 그 밖의 정책 뉴스
+  // 같은 순위 안에서는 최신순. (이전에는 RSS를 앞에, 뉴스를 뒤에 두는 방식이었다)
+  const TRAINING_KEYWORDS = ["직업훈련","KDT","KDC","국기","훈련기관","공모","직업능력개발","훈련과정"];
+
+  function applyPeriodOpen(item) {
+    const p = item.applyPeriod || "";
+    if (!p) return false;
+    if (/소진|상시|수시/.test(p)) return true;
+    const dates = p.match(/\d{4}-\d{2}-\d{2}/g);
+    if (!dates || dates.length === 0) return false;
+    const end = new Date(`${dates[dates.length - 1]}T23:59:59+09:00`);
+    return !isNaN(end) && end >= now;
+  }
+
+  function importanceTier(item) {
+    const official = item.org !== "네이버뉴스";
+    if (official && applyPeriodOpen(item)) return 1;
+    if (official) return 2;
+    const hay = `${item.title} ${item.description}`;
+    return TRAINING_KEYWORDS.some(kw => hay.includes(kw)) ? 3 : 4;
+  }
+
+  // 같은 순위 안에서는 훈련 직결 공고를 먼저 둔다(2026-11-13).
+  // 기업마당 공고에는 축산악취 컨설팅처럼 훈련과 무관한 지자체 지원사업도 섞여 들어오는데,
+  // 목록에서 빼지는 않고(놓치는 공고가 없게) 아래로 내린다.
+  function trainRank(item) {
+    const hay = `${item.title} ${item.description}`;
+    return TRAINING_KEYWORDS.some(kw => hay.includes(kw)) ? 0 : 1;
+  }
+
   const byDate = (a,b) => new Date(b.pubDate||0) - new Date(a.pubDate||0);
-  rssResults.sort(byDate);
-  naverResults.sort(byDate);
+  const ranked = [...rssResults, ...naverResults];
+  for (const r of ranked) {
+    r.tier = importanceTier(r);
+    r.trainRank = trainRank(r);
+  }
+  // 훈련 관련성을 신청기간보다 먼저 본다(2026-11-13 변경).
+  // 훈련기관 운영자에게는 "훈련과 관련 있는가"가 "신청기간이 남았는가"보다 앞서기 때문이다.
+  // (이전에는 순위 -> 훈련관련성 순이라, 직업능력개발훈련 심사평가 공고가
+  //  신청기간이 있는 축산악취 지원사업보다 아래로 밀렸다)
+  ranked.sort((a,b) => (a.trainRank - b.trainRank) || (a.tier - b.tier) || byDate(a,b));
 
   // 링크·제목 기준 중복 제거
   const seenLink  = new Set();
   const seenTitle = new Set();
   const deduped = [];
-  for (const r of [...rssResults, ...naverResults]) {
+  for (const r of ranked) {
     const tkey = r.title.replace(/[^0-9A-Za-z가-힣]/g, "").slice(0, 30);
     if (r.link && seenLink.has(r.link)) continue;
     if (tkey && seenTitle.has(tkey)) continue;
@@ -207,7 +246,8 @@ export default async function handler(req, res) {
     deduped.push(r);
   }
 
-  const top = deduped.slice(0, 12);
+  // 정책 공고는 정부 공고가 핵심 소재라 상한을 넓혔다(12 -> 30, 2026-11-13).
+  const top = deduped.slice(0, 30);
 
   // 기존 호출부(policy.html)는 배열을 그대로 기대하므로 format=full일 때만 래핑해서 준다.
   if (format === "full") {

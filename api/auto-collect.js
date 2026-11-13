@@ -122,7 +122,8 @@ async function collectPolicy(base) {
     if (Array.isArray(payload.feedErrors)) {
       for (const err of payload.feedErrors) feedErrors.push({ ...err, category: group.id });
     }
-    const items = (payload.items || []).slice(0, 10).map((item, i) => {
+    // 정책은 정부 공고가 핵심 소재라 그룹당 상한을 넓혔다(10 -> 30, 2026-11-13).
+    const items = (payload.items || []).slice(0, 30).map((item, i) => {
       const title = stripTags(item.title || "");
       const summary = stripTags(item.description || "");
       const url = cleanUrl(item.originallink, item.link);
