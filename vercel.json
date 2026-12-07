@@ -24,6 +24,9 @@
   "functions": {
     "api/auto-collect.js": {
       "maxDuration": 60
+    },
+    "api/work24.js": {
+      "maxDuration": 60
     }
   }
 }

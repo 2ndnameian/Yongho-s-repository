@@ -201,7 +201,7 @@ async function collectCompetitor(base) {
     return b.items.length - a.items.length;
   });
   for (const o of ranked.slice(0, 40)) {
-    orgs.push({ id: `work24-${o.name}`, name: `[고용24] ${o.name}`, items: o.items.slice(0, 5) });
+    orgs.push({ id: `work24-${o.name}`, name: `[고용24] ${o.name}`, items: o.items.slice(0, 10) });
   }
 
   return { source: "competitor", orgs, work24Errors, work24Stats };

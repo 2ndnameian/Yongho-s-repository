@@ -298,6 +298,7 @@ function isInDateRange(pubDateStr) {
 /* ══════════════════════════════════════════ */
 
 let allResults={}, currentFilter="all", tickerTimer=null, tickerIdx=0;
+let work24Orgs=[];   // 고용24 개설 과정 (auto-collect 와 같은 기준으로 담는다)
 
 /* ──────────────────────────────────────────
    [수정 1] URL 정규화 헬퍼 함수
@@ -438,6 +439,28 @@ async function runSearch(){
     await new Promise(r=>setTimeout(r,300));
   }
 
+  // 고용24 실제 개설 과정 병합 — 뉴스 언급보다 경쟁 분석에 직접 쓰인다.
+  // cron 의 auto-collect 와 같은 순서(기존 명단 우선 -> 과정 수)로 상위 40개 기관만 담는다.
+  work24Orgs=[];
+  try{
+    panel.innerHTML=`<div style="font-size:13px;color:#92400e;font-weight:600;">🔍 고용24 개설 과정 조회 중... (약 10초)</div>`;
+    const w=await fetch(`/api/work24?days=7`);
+    if(w.ok){
+      const payload=await w.json();
+      const w24=payload.orgs||[];
+      const known=ORGS.map(o=>o.name);
+      const isKnown=n=>known.some(k=>n.includes(k)||k.includes(n));
+      const ranked=[...w24].sort((a,b)=>{
+        const ka=isKnown(a.name)?1:0, kb=isKnown(b.name)?1:0;
+        if(ka!==kb) return kb-ka;
+        return (b.items||[]).length-(a.items||[]).length;
+      });
+      work24Orgs=ranked.slice(0,40).map(o=>({id:`work24-${o.name}`,name:`[고용24] ${o.name}`,items:(o.items||[]).slice(0,10)}));
+      if((payload.errors||[]).length) console.warn("고용24 수집 오류", payload.errors);
+    }
+  }catch(e){ console.warn("고용24 조회 실패", e); }
+  const w24Count=work24Orgs.reduce((n,o)=>n+o.items.length,0);
+
   const totalNews=Object.values(allResults).flat().length;
   panel.innerHTML=`
     <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
@@ -446,7 +469,7 @@ async function runSearch(){
     </div>
     <div class="progress-bar"><div class="progress-fill" style="width:100%;background:linear-gradient(90deg,#059669,#10b981);"></div></div>
     <div style="margin-top:10px;padding:9px 14px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;font-size:12px;color:#059669;font-weight:600;">
-      ✅ ${total}개 기관 · 총 ${totalNews}건 수집 완료
+      ✅ ${total}개 기관 · 뉴스 ${totalNews}건 · 고용24 과정 ${w24Count}건
     </div>`;
 
   document.getElementById("stat-news").textContent=totalNews;
@@ -603,14 +626,18 @@ async function saveAsJson() {
 
 async function saveToServer() {
   const allNews = Object.values(allResults).flat();
-  if (!allNews.length) { alert("먼저 경쟁기관 동향을 수집해주세요!"); return; }
+  const w24Items = work24Orgs.reduce((n,o)=>n+o.items.length,0);
+  if (!allNews.length && !w24Items) { alert("먼저 경쟁기관 동향을 수집해주세요!"); return; }
   const now = new Date();
   const data = {
     source: "competitor",
     collectedAt: now.toISOString(),
     period: { preset: datePreset, from: dateFrom?.toISOString(), to: dateTo?.toISOString() },
-    totalCount: allNews.length,
-    orgs: ORGS.map(o => ({ id: o.id, name: o.name, type: o.type, items: allResults[o.id] || [] }))
+    totalCount: allNews.length + w24Items,
+    orgs: [
+      ...ORGS.map(o => ({ id: o.id, name: o.name, type: o.type, items: allResults[o.id] || [] })),
+      ...work24Orgs
+    ]
   };
   try {
     const res = await fetch("/api/save-snapshot", {
