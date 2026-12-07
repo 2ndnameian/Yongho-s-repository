@@ -449,7 +449,7 @@ async function runSearch(){
       const items=await res.json();
       if(Array.isArray(items)&&items.length>0){
         const dateFiltered=items.filter(item=>isInDateRange(item.pubDate));
-        allResults[group.id]=dateFiltered.slice(0,10).map((item,i)=>{
+        allResults[group.id]=dateFiltered.slice(0,30).map((item,i)=>{
           const title=(item.title||"").replace(/<[^>]+>/g,"");
           const summary=(item.description||"").replace(/<[^>]+>/g,"");
 
